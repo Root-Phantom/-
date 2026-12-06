@@ -6,6 +6,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import Response, StreamingResponse
+from geoalchemy2.shape import to_shape
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
@@ -14,6 +15,7 @@ from ..db import get_db
 from ..deps import get_current_user_optional
 from ..models import Feature, FieldDef, Layer, User
 from ..schemas import SearchRequest
+from ..services.geo_metrics import metrics_from_shape
 from ..services.query_builder import apply_search
 
 router = APIRouter(prefix="/api/export", tags=["خروجی"])
@@ -56,13 +58,26 @@ def export_csv(
     buf.write("﻿")  # BOM برای نمایش درست فارسی در اکسل
     w = csv.writer(buf)
     header = [f.label + (f" ({f.unit})" if f.unit else "") for f in fdefs]
-    w.writerow(["ردیف"] + header + ["وضعیت", "آخرین ویرایش", "ویرایش‌کننده"])
+    w.writerow(["ردیف"] + header + ["طول/محیط هندسی (متر)", "مساحت هندسی (متر مربع)", "وضعیت", "آخرین ویرایش", "ویرایش‌کننده"])
     for i, f in enumerate(rows, 1):
         attrs = f.attributes or {}
+        length_m = ""
+        area_m2 = ""
+        if f.geom is not None:
+            try:
+                _, lm, am = metrics_from_shape(to_shape(f.geom))
+                if lm is not None:
+                    length_m = str(lm)
+                if am is not None:
+                    area_m2 = str(am)
+            except Exception:
+                pass
         w.writerow(
             [i]
             + [_fmt(attrs.get(fd.key)) for fd in fdefs]
             + [
+                length_m,
+                area_m2,
                 "آرشیو" if f.is_archived else "فعال",
                 f.updated_at.strftime("%Y-%m-%d %H:%M") if f.updated_at else "",
                 (f.updated_by.full_name or f.updated_by.username) if f.updated_by and not public else "",

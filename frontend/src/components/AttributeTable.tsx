@@ -3,7 +3,8 @@ import { useMemo } from "react";
 
 import type { Feature, FieldDef } from "../types";
 import { Empty, Loading, Pager, cellText, fa, shamsi } from "../ui";
-import { IconArchive, IconEdit, IconHistory, IconLightbulb, IconSearch } from "./Icons";
+import { formatAreaShort, formatLengthShort } from "../utils/geometryMeasure";
+import { IconArchive, IconEdit, IconHistory, IconLightbulb, IconRuler, IconSearch } from "./Icons";
 
 export interface AttributeTableProps {
   features: Feature[];
@@ -31,14 +32,28 @@ export interface AttributeTableProps {
   onArchive: (id: string) => void;
   onRestore: (id: string) => void;
   onSuggest: (id: string) => void;
+  onMeasure?: (id: string) => void;
 }
 
 export default function AttributeTable(p: AttributeTableProps) {
   const {
     features, fields, total, page, pageSize, loading, selectedId, selectedIds,
     sortBy, sortDir, canEdit, canSuggest, isStaff, onPage, onPageSize, onSort, onSelect,
-    onToggleCheck, onToggleAll, onEdit, onHistory, onArchive, onRestore, onSuggest,
+    onToggleCheck, onToggleAll, onEdit, onHistory, onArchive, onRestore, onSuggest, onMeasure,
   } = p;
+
+  const hasLengthCol = useMemo(() => features.some((f) => f.geom_length_m != null), [features]);
+  const hasAreaCol = useMemo(() => features.some((f) => f.geom_area_m2 != null), [features]);
+
+  const pageTotals = useMemo(() => {
+    let lengthM = 0;
+    let areaM2 = 0;
+    for (const f of features) {
+      if (f.geom_length_m != null) lengthM += f.geom_length_m;
+      if (f.geom_area_m2 != null) areaM2 += f.geom_area_m2;
+    }
+    return { lengthM, areaM2 };
+  }, [features]);
 
   const allChecked = useMemo(
     () => features.length > 0 && features.every((f) => selectedIds.has(f.id)),
@@ -85,6 +100,8 @@ export default function AttributeTable(p: AttributeTableProps) {
                     {sortIcon(f.key)}
                   </th>
                 ))}
+                {hasLengthCol && <th title="طول هندسی محاسبه‌شده روی WGS84">طول / محیط</th>}
+                {hasAreaCol && <th title="مساحت هندسی محاسبه‌شده روی WGS84">مساحت</th>}
                 <th className="sortable" onClick={() => onSort("__updated_at")}>
                   آخرین ویرایش{sortIcon("__updated_at")}
                 </th>
@@ -122,9 +139,28 @@ export default function AttributeTable(p: AttributeTableProps) {
                       </td>
                     );
                   })}
+                  {hasLengthCol && (
+                    <td className="nowrap" title={f.geom_length_m != null ? `${f.geom_length_m} متر` : undefined}>
+                      {f.geom_length_m != null ? formatLengthShort(f.geom_length_m) : <span className="cell-empty">—</span>}
+                    </td>
+                  )}
+                  {hasAreaCol && (
+                    <td className="nowrap" title={f.geom_area_m2 != null ? `${f.geom_area_m2} متر مربع` : undefined}>
+                      {f.geom_area_m2 != null ? formatAreaShort(f.geom_area_m2) : <span className="cell-empty">—</span>}
+                    </td>
+                  )}
                   <td className="muted tiny nowrap">{shamsi(f.updated_at)}</td>
                   {isStaff && <td className="muted tiny">{f.updated_by_name || "—"}</td>}
                   <td className="actions" onClick={(e) => e.stopPropagation()}>
+                    {onMeasure && (f.geom_length_m != null || f.geom_area_m2 != null) && (
+                      <button
+                        className="btn btn-sm btn-ghost"
+                        onClick={() => onMeasure(f.id)}
+                        title="محاسبه طول و مساحت معبر"
+                      >
+                        <IconRuler size={14} />
+                      </button>
+                    )}
                     {canEdit && (
                       <button className="btn btn-sm btn-ghost" onClick={() => onEdit(f.id)} title="ویرایش جدول توصیفی">
                         <IconEdit size={14} />
@@ -161,6 +197,16 @@ export default function AttributeTable(p: AttributeTableProps) {
       <div className="table-footer">
         {loading && <span className="spinner" />}
         <Pager page={page} pageSize={pageSize} total={total} onPage={onPage} />
+        {(pageTotals.lengthM > 0 || pageTotals.areaM2 > 0) && (
+          <div className="table-geo-totals">
+            {pageTotals.lengthM > 0 && (
+              <span>مجموع طول این صفحه: <strong>{formatLengthShort(pageTotals.lengthM)}</strong></span>
+            )}
+            {pageTotals.areaM2 > 0 && (
+              <span>مجموع مساحت این صفحه: <strong>{formatAreaShort(pageTotals.areaM2)}</strong></span>
+            )}
+          </div>
+        )}
         <select
           className="select"
           style={{ width: 105 }}

@@ -33,6 +33,7 @@ from ..schemas import (
     Paginated,
     RevisionOut,
 )
+from ..services.geo_metrics import metrics_from_geojson, metrics_from_shape
 
 router = APIRouter(prefix="/api/features", tags=["عوارض"])
 
@@ -62,7 +63,18 @@ def geom_to_geojson(feature: Feature) -> Optional[dict[str, Any]]:
 
 def to_out(f: Feature, *, include_geometry: bool = True, public: bool = False) -> FeatureOut:
     out = FeatureOut.model_validate(f)
-    out.geometry = geom_to_geojson(f) if include_geometry else None
+    if f.geom is not None:
+        try:
+            shp = to_shape(f.geom)
+            gtype, length_m, area_m2 = metrics_from_shape(shp)
+            out.geom_type = gtype
+            out.geom_length_m = length_m
+            out.geom_area_m2 = area_m2
+            out.geometry = shp.__geo_interface__ if include_geometry else None
+        except Exception:
+            out.geometry = None
+    else:
+        out.geometry = None
     # نام کارکنان ویرایش‌کننده فقط برای کاربران واردشده نمایش داده می‌شود
     if not public:
         out.created_by_name = (f.created_by.full_name or f.created_by.username) if f.created_by else None
@@ -262,12 +274,20 @@ def layer_geojson(
     for fid, attrs, archived, gj in db.execute(stmt):
         if not gj:
             continue
+        geom_obj = json.loads(gj)
+        _, length_m, area_m2 = metrics_from_geojson(geom_obj)
         features.append(
             {
                 "type": "Feature",
                 "id": str(fid),
-                "geometry": json.loads(gj),
-                "properties": {**(attrs or {}), "__id": str(fid), "__archived": archived},
+                "geometry": geom_obj,
+                "properties": {
+                    **(attrs or {}),
+                    "__id": str(fid),
+                    "__archived": archived,
+                    "__length_m": length_m,
+                    "__area_m2": area_m2,
+                },
             }
         )
     return {

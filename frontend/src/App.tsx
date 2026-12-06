@@ -81,6 +81,7 @@ export default function App() {
   const [archiveReason, setArchiveReason] = useState("");
   const [showBulk, setShowBulk] = useState(false);
   const [tableH, setTableH] = useState(defaultTableHeight);
+  const [measureStreetTick, setMeasureStreetTick] = useState(0);
 
   // با چرخش گوشی یا تغییر اندازه پنجره، جدول از صفحه بیرون نزند
   useEffect(() => {
@@ -494,6 +495,7 @@ export default function App() {
                     onEditAttributes={setEditId}
                     onSuggest={setSuggestId}
                     onSpatialFilter={(g) => { setSpatial(g); setPage(1); }}
+                    openStreetMeasureTick={measureStreetTick}
                   />
                 </div>
                 <div className="resizer" onPointerDown={startResize} title="برای تغییر اندازه بکشید" role="separator" aria-orientation="horizontal" />
@@ -561,6 +563,10 @@ export default function App() {
                     onArchive={(id) => { setArchiveReason(""); setArchiveId(id); }}
                     onRestore={restore}
                     onSuggest={setSuggestId}
+                    onMeasure={(id) => {
+                      setSelectedId(id);
+                      setMeasureStreetTick((t) => t + 1);
+                    }}
                   />
                 </div>
               </div>

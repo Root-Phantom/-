@@ -9,7 +9,14 @@ import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { FieldDef, GeoJsonGeometry, Layer as LayerT } from "../types";
+import {
+  detectStreetWidthMeters,
+  formatArea,
+  formatLengthShort,
+  measureGeoJsonGeometry,
+} from "../utils/geometryMeasure";
 import MapSearch from "./MapSearch";
+import MeasureTool, { type MeasureMode, type SelectedStreetMeasure } from "./MeasureTool";
 import {
   IconBlank,
   IconClose,
@@ -18,6 +25,7 @@ import {
   IconMap,
   IconPin,
   IconPolygon,
+  IconRuler,
   IconSatellite,
   IconSearch,
 } from "./Icons";
@@ -90,6 +98,8 @@ export interface MapViewProps {
   onSuggest: (id: string) => void;
   /** فیلتر مکانی با رسم چندضلعی */
   onSpatialFilter: (geometry: GeoJsonGeometry | null) => void;
+  /** بازکردن ماشین‌حساب طول و مساحت معبر از بیرون (مثلاً جدول توصیفی) */
+  openStreetMeasureTick?: number;
 }
 
 const DEFAULT_COLORS = ["#1d4ed8", "#dc2626", "#15803d", "#b45309", "#7c3aed", "#0891b2", "#be185d"];
@@ -98,7 +108,7 @@ export default function MapView(props: MapViewProps) {
   const {
     layers, visibleLayerIds, layerData, fields, activeLayerId, selectedId, highlightIds,
     canEdit, canSuggest, center, zoom, drawMode, onDrawModeChange, onSelect, onDrawn,
-    onGeometryEdited, onEditAttributes, onSuggest, onSpatialFilter,
+    onGeometryEdited, onEditAttributes, onSuggest, onSpatialFilter, openStreetMeasureTick,
   } = props;
 
   const mapEl = useRef<HTMLDivElement>(null);
@@ -109,6 +119,9 @@ export default function MapView(props: MapViewProps) {
   const spatialLayer = useRef<L.Layer | null>(null);
   const [baseName, setBaseName] = useState("osm");
   const [spatialActive, setSpatialActive] = useState(false);
+  const [measureOpen, setMeasureOpen] = useState(false);
+  const [measureMode, setMeasureMode] = useState<MeasureMode>("distance");
+  const isMeasuringDrawRef = useRef(false);
 
   // نگه‌داشتن آخرین callback ها تا در بسته‌ها کهنه نشوند
   const cb = useRef({ onSelect, onDrawn, onGeometryEdited, onEditAttributes, onSuggest, onSpatialFilter, onDrawModeChange });
@@ -267,6 +280,30 @@ export default function MapView(props: MapViewProps) {
               (labelField && props[labelField]) ||
               props.nam || props.name || props.anvan || "بدون نام";
 
+            const fallback =
+              props.__length_m == null && props.__area_m2 == null
+                ? measureGeoJsonGeometry(feat.geometry as GeoJsonGeometry)
+                : null;
+            const lenM = typeof props.__length_m === "number" ? props.__length_m : fallback?.lengthM ?? null;
+            const areaM2 = typeof props.__area_m2 === "number" ? props.__area_m2 : fallback?.areaM2 ?? null;
+            const widthM = detectStreetWidthMeters(props);
+
+            const metricLines: string[] = [];
+            if (areaM2 != null) {
+              metricLines.push(`<div>مساحت: <strong>${escapeHtml(formatArea(areaM2))}</strong></div>`);
+              if (lenM != null) metricLines.push(`<div>محیط: <strong>${escapeHtml(formatLengthShort(lenM))}</strong></div>`);
+            } else if (lenM != null) {
+              metricLines.push(`<div>طول هندسی: <strong>${escapeHtml(formatLengthShort(lenM))}</strong></div>`);
+              if (widthM != null) {
+                metricLines.push(
+                  `<div>مساحت (عرض ${escapeHtml(String(widthM))}م): <strong>${escapeHtml(formatArea(lenM * widthM))}</strong></div>`,
+                );
+              }
+            }
+            const metricHtml = metricLines.length
+              ? `<div class="popup-metrics">${metricLines.join("")}</div>`
+              : "";
+
             const rows = Object.entries(props)
               .filter(([k, v]) => !k.startsWith("__") && v !== null && v !== "" && v !== undefined)
               .slice(0, 8)
@@ -281,16 +318,30 @@ export default function MapView(props: MapViewProps) {
             const actions: string[] = [];
             if (edit) actions.push(`<button class="btn btn-sm btn-primary" data-act="edit">ویرایش</button>`);
             if (suggest) actions.push(`<button class="btn btn-sm" data-act="suggest">پیشنهاد نام</button>`);
+            if (lenM != null || areaM2 != null) {
+              actions.push(`<button class="btn btn-sm" data-act="measure">محاسبه مساحت</button>`);
+            }
 
             return `
               <div class="popup-title">${escapeHtml(String(title))}</div>
+              ${metricHtml}
               <table class="popup-table">${rows}</table>
               ${props.__archived ? '<div class="badge badge-muted" style="margin-top:6px">آرشیو شده</div>' : ""}
               <div class="popup-actions">${actions.join("")}</div>`;
-          }, { maxWidth: 320, minWidth: 200 });
+          }, { maxWidth: 320, minWidth: 210 });
 
-          lyr.on("click", () => cb.current.onSelect(fid));
+          lyr.on("click", () => {
+            if (isMeasuringDrawRef.current) {
+              window.setTimeout(() => lyr.closePopup(), 0);
+              return;
+            }
+            cb.current.onSelect(fid);
+          });
           lyr.on("popupopen", (e: L.LeafletEvent) => {
+            if (isMeasuringDrawRef.current) {
+              m.closePopup();
+              return;
+            }
             const node = (e as unknown as { popup: L.Popup }).popup.getElement();
             node?.querySelector<HTMLButtonElement>('[data-act="edit"]')?.addEventListener("click", () => {
               cb.current.onEditAttributes(fid);
@@ -298,6 +349,12 @@ export default function MapView(props: MapViewProps) {
             });
             node?.querySelector<HTMLButtonElement>('[data-act="suggest"]')?.addEventListener("click", () => {
               cb.current.onSuggest(fid);
+              m.closePopup();
+            });
+            node?.querySelector<HTMLButtonElement>('[data-act="measure"]')?.addEventListener("click", () => {
+              cb.current.onSelect(fid);
+              setMeasureMode("street");
+              setMeasureOpen(true);
               m.closePopup();
             });
           });
@@ -502,6 +559,75 @@ export default function MapView(props: MapViewProps) {
   const activeLayer = layers.find((l) => l.id === activeLayerId);
   const geomOfActive = activeLayer?.geom_type;
 
+  // بستن ابزار اندازه‌گیری در صورت فعال شدن رسم عارضه
+  useEffect(() => {
+    if (drawMode !== "none") setMeasureOpen(false);
+  }, [drawMode]);
+
+  // بازکردن ماشین‌حساب معبر هنگام درخواست از جدول توصیفی
+  useEffect(() => {
+    if (openStreetMeasureTick && openStreetMeasureTick > 0) {
+      onDrawModeChange("none");
+      setMeasureMode("street");
+      setMeasureOpen(true);
+    }
+  }, [openStreetMeasureTick, onDrawModeChange]);
+
+  const selectedStreet = useMemo<SelectedStreetMeasure | null>(() => {
+    if (!selectedId) return null;
+    for (const [lid, fc] of Object.entries(layerData)) {
+      const feat = fc.features.find((f) => String(f.properties?.__id || f.id || "") === selectedId);
+      if (!feat) continue;
+      const props = feat.properties || {};
+      const lay = layers.find((l) => l.id === lid);
+      const name = String(
+        (lay?.label_field && props[lay.label_field]) ||
+          props.nam || props.name || props.anvan || "عارضه انتخابی",
+      );
+      const fallback =
+        props.__length_m == null && props.__area_m2 == null
+          ? measureGeoJsonGeometry(feat.geometry as GeoJsonGeometry)
+          : null;
+      const lengthM = typeof props.__length_m === "number" ? props.__length_m : fallback?.lengthM ?? null;
+      const areaM2 = typeof props.__area_m2 === "number" ? props.__area_m2 : fallback?.areaM2 ?? null;
+      return {
+        id: selectedId,
+        name,
+        lengthM,
+        areaM2,
+        widthM: detectStreetWidthMeters(props),
+        geomType: feat.geometry?.type || null,
+      };
+    }
+    return null;
+  }, [selectedId, layerData, layers]);
+
+  const layerSummary = useMemo(() => {
+    if (!activeLayerId || !activeLayer || !layerData[activeLayerId]) return null;
+    let count = 0;
+    let totalLengthM = 0;
+    let totalAreaM2 = 0;
+    for (const feat of layerData[activeLayerId].features) {
+      if (feat.properties?.__archived) continue;
+      count += 1;
+      const props = feat.properties || {};
+      const fallback =
+        props.__length_m == null && props.__area_m2 == null
+          ? measureGeoJsonGeometry(feat.geometry as GeoJsonGeometry)
+          : null;
+      const lm = typeof props.__length_m === "number" ? props.__length_m : fallback?.lengthM ?? 0;
+      const am = typeof props.__area_m2 === "number" ? props.__area_m2 : fallback?.areaM2 ?? 0;
+      totalLengthM += lm || 0;
+      totalAreaM2 += am || 0;
+    }
+    return { name: activeLayer.name, count, totalLengthM, totalAreaM2 };
+  }, [activeLayerId, activeLayer, layerData]);
+
+  const toggleMeasure = () => {
+    if (!measureOpen) onDrawModeChange("none");
+    setMeasureOpen((v) => !v);
+  };
+
   return (
     <div className="map-area">
       <div id="map" ref={mapEl} />
@@ -579,6 +705,13 @@ export default function MapView(props: MapViewProps) {
 
         <div className="sep" />
         <button
+          className={measureOpen ? "active" : ""}
+          onClick={toggleMeasure}
+          title="اندازه‌گیری طول و مساحت (Leaflet Measure)"
+        >
+          <IconRuler size={18} />
+        </button>
+        <button
           className={spatialActive ? "active" : ""}
           onClick={spatialActive ? clearSpatialFilter : beginSpatialFilter}
           title={spatialActive ? "حذف فیلتر مکانی" : "جست‌وجو در محدوده ترسیمی"}
@@ -586,6 +719,17 @@ export default function MapView(props: MapViewProps) {
           {spatialActive ? <IconClose size={18} /> : <IconSearch size={18} />}
         </button>
       </div>
+
+      <MeasureTool
+        map={map}
+        active={measureOpen}
+        mode={measureMode}
+        onModeChange={setMeasureMode}
+        onDrawingActiveChange={(v) => { isMeasuringDrawRef.current = v; }}
+        selectedStreet={selectedStreet}
+        layerSummary={layerSummary}
+        onClose={() => setMeasureOpen(false)}
+      />
 
       {drawMode !== "none" && (
         <div className="map-overlay map-hint">

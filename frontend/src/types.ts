@@ -74,6 +74,9 @@ export interface Feature {
   version: number;
   is_archived: boolean;
   geometry: GeoJsonGeometry | null;
+  geom_type?: string | null;
+  geom_length_m?: number | null;
+  geom_area_m2?: number | null;
   created_at: string;
   updated_at: string;
   created_by_name: string | null;

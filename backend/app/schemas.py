@@ -150,6 +150,9 @@ class FeatureOut(ORMModel):
     version: int
     is_archived: bool
     geometry: Optional[dict[str, Any]] = None
+    geom_type: Optional[str] = None
+    geom_length_m: Optional[float] = None
+    geom_area_m2: Optional[float] = None
     created_at: datetime
     updated_at: datetime
     created_by_name: Optional[str] = None
