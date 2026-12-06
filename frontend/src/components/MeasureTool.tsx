@@ -293,9 +293,13 @@ export default function MeasureTool({
           offset: [-14, 0],
           className: "measure-live-tip",
           interactive: false,
-        }).addTo(m);
+        })
+          .setLatLng([hoverPt.lat, hoverPt.lng])
+          .setContent(html)
+          .addTo(m);
+      } else {
+        cursorTooltipRef.current.setLatLng([hoverPt.lat, hoverPt.lng]).setContent(html);
       }
-      cursorTooltipRef.current.setLatLng([hoverPt.lat, hoverPt.lng]).setContent(html);
     } else if (cursorTooltipRef.current) {
       m.removeLayer(cursorTooltipRef.current);
       cursorTooltipRef.current = null;

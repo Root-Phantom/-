@@ -6,7 +6,7 @@ import "leaflet-draw/dist/leaflet.draw.css";
 import markerIcon2x from "leaflet/dist/images/marker-icon-2x.png";
 import markerIcon from "leaflet/dist/images/marker-icon.png";
 import markerShadow from "leaflet/dist/images/marker-shadow.png";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { FieldDef, GeoJsonGeometry, Layer as LayerT } from "../types";
 import {
@@ -628,6 +628,10 @@ export default function MapView(props: MapViewProps) {
     setMeasureOpen((v) => !v);
   };
 
+  const handleMeasureDrawActive = useCallback((v: boolean) => {
+    isMeasuringDrawRef.current = v;
+  }, []);
+
   return (
     <div className="map-area">
       <div id="map" ref={mapEl} />
@@ -725,7 +729,7 @@ export default function MapView(props: MapViewProps) {
         active={measureOpen}
         mode={measureMode}
         onModeChange={setMeasureMode}
-        onDrawingActiveChange={(v) => { isMeasuringDrawRef.current = v; }}
+        onDrawingActiveChange={handleMeasureDrawActive}
         selectedStreet={selectedStreet}
         layerSummary={layerSummary}
         onClose={() => setMeasureOpen(false)}
