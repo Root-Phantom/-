@@ -1,3 +1,4 @@
+from .config import BASE_DIR
 """ساخت جداول و کاربر مدیر اولیه."""
 import logging
 
@@ -65,8 +66,8 @@ def seed_default_layer() -> None:
             return
 
         candidates = [
-            settings.BASE_DIR.parent / "veysian_final" / "veysian99.shp",
-            settings.BASE_DIR / "veysian_final" / "veysian99.shp",
+            BASE_DIR.parent / "veysian_final" / "veysian99.shp",
+            BASE_DIR / "veysian_final" / "veysian99.shp",
             Path("/app/veysian_final/veysian99.shp"),
         ]
         shp_path = None

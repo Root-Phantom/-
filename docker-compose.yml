@@ -3,7 +3,7 @@ name: veysian-gis
 services:
   db:
     # دریافت ایمیج پایگاه داده از میرور ایرانی (قابل تغییر در .env با DOCKER_REGISTRY_MIRROR)
-    image: ${DOCKER_REGISTRY_MIRROR:-docker.iranserver.com/}postgis/postgis:16-3.4-alpine
+    image: postgis/postgis:16-3.4-alpine
     container_name: veysian_db
     restart: unless-stopped
     environment:
@@ -27,7 +27,7 @@ services:
       context: .
       dockerfile: Dockerfile
       args:
-        DOCKER_REGISTRY_MIRROR: ${DOCKER_REGISTRY_MIRROR:-docker.iranserver.com/}
+        DOCKER_REGISTRY_MIRROR: ${DOCKER_REGISTRY_MIRROR:-docker.mobinhost.com/}
     container_name: veysian_backend
     restart: unless-stopped
     depends_on:
